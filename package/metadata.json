@@ -1,0 +1,17 @@
+{
+    "KPlugin": {
+        "Id": "org.windowstray",
+        "Name": "WindowsTray",
+        "Name[ru]": "WindowsTray",
+        "Description": "Windows-style overflow tray: an arrow that pops up a grid of tray icons",
+        "Description[ru]": "Трей как в Windows: стрелочка, по клику — сетка значков приложений",
+        "Icon": "arrow-up",
+        "Category": "System Information",
+        "License": "MIT",
+        "Version": "1.0.0",
+        "Authors": [ { "Name": "oleg" } ],
+        "FormFactors": [ "panel", "desktop" ]
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}
