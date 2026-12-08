@@ -3,12 +3,14 @@
 #
 # One-liner (no clone needed):
 #   curl -fsSL https://raw.githubusercontent.com/seregabitvibecoder2026/windowstray/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/seregabitvibecoder2026/windowstray/main/install.sh | bash -s -- --reinstall
 #   curl -fsSL https://raw.githubusercontent.com/seregabitvibecoder2026/windowstray/main/install.sh | bash -s -- --uninstall
 #
 # From a clone (any working directory):
 #   bash path/to/windowstray/install.sh [options]
 #
 # Options:
+#   --reinstall    wipe any previous install (widget, package, env files), then install
 #   --uninstall    remove the widget, the package and all env snippets
 #   --no-panel     don't add the widget to the panel
 #   --no-restart   don't restart plasmashell
@@ -39,6 +41,7 @@ usage() { sed -n '2,18p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# 
 for a in "$@"; do
     case "$a" in
         --uninstall) MODE="uninstall" ;;
+        --reinstall) MODE="reinstall" ;;
         --no-panel) ADD_TO_PANEL=0 ;;
         --no-restart) RESTART=0 ;;
         --local) FORCE_LOCAL=1 ;;
@@ -140,6 +143,22 @@ running_qt_version() {
     done
 }
 
+# Remove every copy of the package from the user's Nix profile, whatever it was named.
+nix_remove_pkg() {
+    have nix || return 0
+    if nix_new_profile; then
+        local p
+        for p in $(nix --extra-experimental-features nix-command profile list 2>/dev/null \
+                   | grep -oE "/nix/store/[a-z0-9]{32}-$PKG-[^ ]*" | sort -u); do
+            nix --extra-experimental-features nix-command profile remove "$p" >/dev/null 2>&1 || true
+        done
+        nix --extra-experimental-features nix-command profile remove "$PKG" >/dev/null 2>&1 || true
+    fi
+    if have nix-env && nix-env -q 2>/dev/null | grep -q "^$PKG"; then
+        nix-env -e "$PKG" >/dev/null 2>&1 || true
+    fi
+}
+
 # ---------------------------------------------------------------- install
 install_nix() {
     local want have_qt
@@ -153,7 +172,7 @@ install_nix() {
 
     say "Building with Nix against <nixpkgs> (Qt ${want:-?})..."
     if nix_new_profile; then
-        nix --extra-experimental-features nix-command profile remove "$PKG" >/dev/null 2>&1 || true
+        nix_remove_pkg
         nix --extra-experimental-features nix-command profile install --impure --expr "import $SRC/default.nix {}"
     else
         nix-env -f "$SRC/default.nix" -i "$PKG"
@@ -268,19 +287,19 @@ for (var i = 0; i < ps.length; ++i) { var ws = ps[i].widgets('$ID'); for (var j 
     fi
     if have nix; then
         say "Removing the Nix package..."
-        if nix_new_profile; then
-            nix --extra-experimental-features nix-command profile remove "$PKG" >/dev/null 2>&1 || true
-        else
-            nix-env -e "$PKG" >/dev/null 2>&1 || true
-        fi
+        nix_remove_pkg
     fi
     say "Removing local files..."
     rm -rf "$HOME/.local/share/plasma/plasmoids/$ID" \
            "$HOME/.local/lib/qt6/qml/org/windowstray" \
            "$HOME/.config/plasma-workspace/env/windowstray.sh" \
            "$HOME/.config/environment.d/60-windowstray.conf"
-    [ "$RESTART" = 1 ] && restart_plasma
-    ok "WindowsTray removed."
+    if [ "$MODE" = "uninstall" ]; then
+        [ "$RESTART" = 1 ] && restart_plasma
+        ok "WindowsTray removed."
+    else
+        ok "Previous version removed."
+    fi
 }
 
 # ---------------------------------------------------------------- main
@@ -289,6 +308,10 @@ for (var i = 0; i < ps.length; ++i) { var ws = ps[i].widgets('$ID'); for (var j 
 if [ "$MODE" = "uninstall" ]; then
     do_uninstall
     exit 0
+fi
+if [ "$MODE" = "reinstall" ]; then
+    say "Reinstall: wiping the previous version first"
+    do_uninstall
 fi
 
 get_sources

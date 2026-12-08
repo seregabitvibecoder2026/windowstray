@@ -40,6 +40,12 @@ environment.systemPackages = [ (pkgs.callPackage /path/to/windowstray { }) ];
 
 После `nixos-rebuild switch` добавь виджет: ПКМ по панели → Add Widgets → WindowsTray.
 
+## Переустановка (снести старое и поставить новое)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/seregabitvibecoder2026/windowstray/main/install.sh | bash -s -- --reinstall
+```
+
 ## Удаление
 
 ```bash
