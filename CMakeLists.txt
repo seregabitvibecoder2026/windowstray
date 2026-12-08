@@ -23,8 +23,6 @@ add_library(windowstrayplugin MODULE
     src/traymodel.cpp
     src/traymodel.h
 )
-# Only link what the plugin really uses, so a prebuilt copy loads anywhere plasmashell runs.
-target_link_options(windowstrayplugin PRIVATE "LINKER:--as-needed")
 target_link_libraries(windowstrayplugin PRIVATE
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::DBus Qt6::Qml Qt6::Quick
     KF6::WindowSystem
