@@ -13,7 +13,7 @@ PlasmoidItem {
     readonly property bool vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
     readonly property int count: trayModel.count
 
-    // Which way "away from the panel" points, in degrees for an up-arrow.
+    // Rotation that makes "^" point away from the panel.
     readonly property real baseRotation: {
         switch (Plasmoid.location) {
         case PlasmaCore.Types.TopEdge: return 180;
@@ -24,11 +24,9 @@ PlasmoidItem {
     }
 
     preferredRepresentation: compactRepresentation
-    switchWidth: Kirigami.Units.gridUnit * 6
-    switchHeight: Kirigami.Units.gridUnit * 4
 
-    toolTipMainText: i18n("Показать скрытые значки")
-    toolTipSubText: count > 0 ? i18np("%1 значок", "%1 значков", count) : i18n("Значков нет")
+    toolTipMainText: i18n("Show hidden icons")
+    toolTipSubText: count > 0 ? i18np("%1 icon", "%1 icons", count) : i18n("No icons")
 
     Plasmoid.icon: "arrow-up"
     Plasmoid.status: PlasmaCore.Types.ActiveStatus
@@ -47,14 +45,16 @@ PlasmoidItem {
     compactRepresentation: MouseArea {
         id: compact
 
-        readonly property real thickness: root.vertical ? width : height
+        // Windows-sized button: narrow along the panel, full panel thickness across it.
+        readonly property int buttonLength: Math.round(Kirigami.Units.gridUnit * 1.2)
+                                           + (countLabel.visible ? countLabel.implicitWidth + Kirigami.Units.smallSpacing : 0)
 
-        Layout.minimumWidth: root.vertical ? 0 : row.implicitWidth
-        Layout.preferredWidth: root.vertical ? -1 : row.implicitWidth
-        Layout.maximumWidth: root.vertical ? Infinity : row.implicitWidth
-        Layout.minimumHeight: root.vertical ? row.implicitHeight : 0
-        Layout.preferredHeight: root.vertical ? row.implicitHeight : -1
-        Layout.maximumHeight: root.vertical ? row.implicitHeight : Infinity
+        Layout.minimumWidth: root.vertical ? 0 : buttonLength
+        Layout.preferredWidth: root.vertical ? -1 : buttonLength
+        Layout.maximumWidth: root.vertical ? Infinity : buttonLength
+        Layout.minimumHeight: root.vertical ? buttonLength : 0
+        Layout.preferredHeight: root.vertical ? buttonLength : -1
+        Layout.maximumHeight: root.vertical ? buttonLength : Infinity
 
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton
@@ -63,28 +63,26 @@ PlasmoidItem {
         onClicked: root.expanded = !wasExpanded
 
         Rectangle {
-            anchors.fill: parent
-            anchors.margins: Math.round(Kirigami.Units.smallSpacing / 2)
+            anchors.centerIn: parent
+            width: root.vertical ? parent.width - Kirigami.Units.smallSpacing : parent.width
+            height: root.vertical ? parent.height : parent.height - Kirigami.Units.smallSpacing
             radius: Kirigami.Units.cornerRadius
-            color: compact.pressed || root.expanded ? Qt.alpha(Kirigami.Theme.textColor, 0.14)
-                 : compact.containsMouse ? Qt.alpha(Kirigami.Theme.textColor, 0.08)
+            color: compact.pressed || root.expanded ? Qt.alpha(Kirigami.Theme.textColor, 0.12)
+                 : compact.containsMouse ? Qt.alpha(Kirigami.Theme.textColor, 0.07)
                  : "transparent"
             Behavior on color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
         }
 
-        Grid {
-            id: row
+        Row {
             anchors.centerIn: parent
-            columns: root.vertical ? 1 : 2
-            spacing: Kirigami.Units.smallSpacing / 2
-            padding: Kirigami.Units.smallSpacing
+            spacing: Kirigami.Units.smallSpacing
 
-            Kirigami.Icon {
-                id: arrow
-                width: Kirigami.Units.iconSizes.small
+            Chevron {
+                id: chevron
+                width: Math.round(Kirigami.Units.gridUnit * 0.55)
                 height: width
-                source: "arrow-up"
-                active: compact.containsMouse
+                anchors.verticalCenter: parent.verticalCenter
+                opacity: compact.containsMouse || root.expanded ? 1 : 0.85
                 rotation: root.baseRotation + (root.expanded ? 180 : 0)
                 Behavior on rotation {
                     RotationAnimation {
@@ -96,10 +94,10 @@ PlasmoidItem {
             }
 
             PlasmaComponents.Label {
-                visible: Plasmoid.configuration.showCount && root.count > 0
+                id: countLabel
+                visible: Plasmoid.configuration.showCount && root.count > 0 && !root.vertical
                 text: root.count
-                height: arrow.height
-                verticalAlignment: Text.AlignVCenter
+                anchors.verticalCenter: parent.verticalCenter
                 font: Kirigami.Theme.smallFont
                 opacity: 0.8
             }
@@ -118,10 +116,10 @@ PlasmoidItem {
         readonly property int gridWidth: cols * cell
         readonly property int gridHeight: rows * cell
 
-        Layout.minimumWidth: root.count > 0 ? gridWidth : Kirigami.Units.gridUnit * 12
+        Layout.minimumWidth: root.count > 0 ? gridWidth : Kirigami.Units.gridUnit * 10
         Layout.preferredWidth: Layout.minimumWidth
         Layout.maximumWidth: Layout.minimumWidth
-        Layout.minimumHeight: root.count > 0 ? gridHeight : Kirigami.Units.gridUnit * 6
+        Layout.minimumHeight: root.count > 0 ? gridHeight : Kirigami.Units.gridUnit * 5
         Layout.preferredHeight: Layout.minimumHeight
         Layout.maximumHeight: Layout.minimumHeight
 
@@ -175,7 +173,7 @@ PlasmoidItem {
             width: parent.width - Kirigami.Units.largeSpacing * 2
             visible: root.count === 0
             iconName: "edit-none"
-            text: i18n("Пока пусто")
+            text: i18n("Nothing here yet")
         }
     }
 }

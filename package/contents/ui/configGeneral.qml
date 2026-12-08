@@ -13,25 +13,25 @@ KCM.SimpleKCM {
     Kirigami.FormLayout {
         QQC2.SpinBox {
             id: columns
-            Kirigami.FormData.label: i18n("Колонок в сетке:")
+            Kirigami.FormData.label: i18n("Columns:")
             from: 1
             to: 12
         }
         QQC2.SpinBox {
             id: iconSize
-            Kirigami.FormData.label: i18n("Размер значков:")
+            Kirigami.FormData.label: i18n("Icon size:")
             from: 16
             to: 48
             stepSize: 2
         }
         QQC2.CheckBox {
             id: closeOnActivate
-            Kirigami.FormData.label: i18n("Поведение:")
-            text: i18n("Закрывать после клика по значку")
+            Kirigami.FormData.label: i18n("Behavior:")
+            text: i18n("Close after clicking an icon")
         }
         QQC2.CheckBox {
             id: showCount
-            text: i18n("Показывать число значков рядом со стрелкой")
+            text: i18n("Show icon count next to the arrow")
         }
     }
 }

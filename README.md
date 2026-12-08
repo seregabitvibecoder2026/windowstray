@@ -1,6 +1,6 @@
 # WindowsTray
 
-Трей как в Windows для KDE Plasma 6: в панели только стрелочка **▲**, по клику всплывает аккуратная сетка значков приложений (Vesktop/Vencord, менеджер буфера обмена, Telegram, Steam — всё, что сидит в трее).
+Трей как в Windows для KDE Plasma 6: в панели только тонкий шеврон **^**, по клику всплывает аккуратная сетка значков приложений (Vesktop/Vencord, менеджер буфера обмена, Telegram, Steam — всё, что сидит в трее).
 
 - ЛКМ — открыть приложение (с токеном активации Wayland, окно реально выходит на передний план)
 - ПКМ — родное меню приложения (dbusmenu → нативное меню Breeze)
@@ -14,21 +14,23 @@
 
 ## Установка
 
+Одна команда из любой папки (клонировать ничего не нужно):
+
 ```bash
-git clone https://github.com/seregabitvibecoder2026/windowstray
-cd windowstray
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/seregabitvibecoder2026/windowstray/main/install.sh | bash
 ```
 
+Или из клона: `bash windowstray/install.sh` — откуда угодно.
+
 Скрипт:
-1. **NixOS / Nix** — собирает `default.nix` против `<nixpkgs>` и ставит в `~/.nix-profile` (`nix-env` или `nix profile`, смотря что у тебя).
+1. **NixOS / Nix** — собирает `default.nix` против `<nixpkgs>` и ставит в `~/.nix-profile`. Перед сборкой сверяет версию Qt с запущенным plasmashell и честно ругается, если они не совпадают.
    **Остальные дистрибутивы** — собирает cmake'ом в `~/.local` и прописывает `QML_IMPORT_PATH` для plasmashell.
-2. Добавляет виджет на панель — прямо перед системным треем/часами.
-3. Перезапускает plasmashell.
+2. Добавляет виджет на панель — прямо перед системным треем.
+3. Перезапускает plasmashell и проверяет его лог на ошибки виджета.
 
-Флаги: `--no-panel`, `--no-restart`, `--local` (принудительно cmake вместо nix).
+После установки исходники не нужны — папку можно удалить.
 
-Зависимости для не-Nix: `cmake`, компилятор C++, Qt 6 (Quick, DBus, Widgets) и KF6 WindowSystem — команды для Arch/Fedora/Debian/openSUSE скрипт подскажет сам.
+Флаги: `--no-panel`, `--no-restart`, `--local` (cmake вместо nix). С curl: `... | bash -s -- --no-panel`.
 
 ### Декларативно на NixOS
 
@@ -36,12 +38,12 @@ cd windowstray
 environment.systemPackages = [ (pkgs.callPackage /path/to/windowstray { }) ];
 ```
 
-После `nixos-rebuild switch` добавь виджет: ПКМ по панели → «Добавить виджеты» → WindowsTray.
+После `nixos-rebuild switch` добавь виджет: ПКМ по панели → Add Widgets → WindowsTray.
 
 ## Удаление
 
 ```bash
-./uninstall.sh
+curl -fsSL https://raw.githubusercontent.com/seregabitvibecoder2026/windowstray/main/install.sh | bash -s -- --uninstall
 ```
 
 ## Советы
@@ -49,7 +51,7 @@ environment.systemPackages = [ (pkgs.callPackage /path/to/windowstray { }) ];
 - Если у тебя на панели остался штатный системный трей, значки приложений будут и там, и тут. Чтобы они жили только в WindowsTray: ПКМ по стрелке штатного трея → «Настроить системный лоток» → «Элементы» → для приложений поставь «Всегда скрыто» (или убери штатный трей совсем, а громкость/сеть/батарею добавь отдельными виджетами).
 - Автозапуск приложений: «Параметры системы» → «Автозапуск» → «Добавить приложение». Vesktop лучше запускать с `--start-minimized`, чтобы сразу уходил в трей.
 - Штатный буфер обмена Plasma (Klipper) — это виджет, а не значок трея, поэтому здесь он не появится. Если нужен буфер именно в этой сетке — поставь CopyQ.
-- Если после обновления NixOS виджет пишет ошибку загрузки модуля — просто перезапусти `./install.sh`: плагин нужно пересобрать под новый Qt.
+- После обновления NixOS (новый Qt) просто запусти установку ещё раз — плагин пересоберётся.
 
 ## Лицензия
 

@@ -10,7 +10,7 @@
       <max>12</max>
     </entry>
     <entry name="iconSize" type="Int">
-      <default>22</default>
+      <default>16</default>
       <min>16</min>
       <max>48</max>
     </entry>

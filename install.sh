@@ -1,81 +1,110 @@
 #!/usr/bin/env bash
-# WindowsTray installer: builds the plasmoid, installs it, drops it into your panel.
+# WindowsTray installer for KDE Plasma 6.
 #
-#   ./install.sh               build + install + add to panel + restart plasmashell
-#   ./install.sh --no-panel    don't touch the panel layout
-#   ./install.sh --no-restart  don't restart plasmashell
-#   ./install.sh --local       force the non-Nix path (cmake → ~/.local) even if nix exists
+# One-liner (no clone needed):
+#   curl -fsSL https://raw.githubusercontent.com/seregabitvibecoder2026/windowstray/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/seregabitvibecoder2026/windowstray/main/install.sh | bash -s -- --uninstall
+#
+# From a clone (any working directory):
+#   bash path/to/windowstray/install.sh [options]
+#
+# Options:
+#   --uninstall    remove the widget, the package and all env snippets
+#   --no-panel     don't add the widget to the panel
+#   --no-restart   don't restart plasmashell
+#   --local        force the cmake -> ~/.local path even if Nix is available
+#   -h, --help     show this help
+
+# Re-exec under bash when started as `sh install.sh`.
+if [ -z "${BASH_VERSION:-}" ]; then
+    if [ -f "$0" ]; then exec bash "$0" "$@"; fi
+    echo "Please run this script with bash: curl -fsSL <url> | bash" >&2
+    exit 1
+fi
+
 set -euo pipefail
 
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="seregabitvibecoder2026/windowstray"
+BRANCH="main"
 ID="org.windowstray"
+PKG="windowstray"
+
+MODE="install"
 ADD_TO_PANEL=1
 RESTART=1
 FORCE_LOCAL=0
 
+usage() { sed -n '2,18p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//' || true; }
+
 for a in "$@"; do
     case "$a" in
+        --uninstall) MODE="uninstall" ;;
         --no-panel) ADD_TO_PANEL=0 ;;
         --no-restart) RESTART=0 ;;
         --local) FORCE_LOCAL=1 ;;
-        -h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) echo "unknown option: $a" >&2; exit 2 ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "Unknown option: $a (see --help)" >&2; exit 2 ;;
     esac
 done
 
-say()  { printf '\033[1;34m::\033[0m %s\n' "$*"; }
-ok()   { printf '\033[1;32m✓\033[0m  %s\n' "$*"; }
-warn() { printf '\033[1;33m!\033[0m  %s\n' "$*" >&2; }
-die()  { printf '\033[1;31m✗\033[0m  %s\n' "$*" >&2; exit 1; }
-
+if [ -t 1 ]; then
+    C_B=$'\033[1;34m' C_G=$'\033[1;32m' C_Y=$'\033[1;33m' C_R=$'\033[1;31m' C_0=$'\033[0m'
+else
+    C_B="" C_G="" C_Y="" C_R="" C_0=""
+fi
+say()  { printf '%s::%s %s\n' "$C_B" "$C_0" "$*"; }
+ok()   { printf '%s OK%s %s\n' "$C_G" "$C_0" "$*"; }
+warn() { printf '%sWARN%s %s\n' "$C_Y" "$C_0" "$*" >&2; }
+die()  { printf '%sFAIL%s %s\n' "$C_R" "$C_0" "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
-qdbus_bin() {
-    for q in qdbus6 qdbus-qt6 qdbus; do have "$q" && { echo "$q"; return; }; done
-    return 1
-}
+if [ "$(id -u)" = 0 ]; then
+    die "Don't run this as root/sudo: the widget is installed for your user."
+fi
 
-[ "${XDG_CURRENT_DESKTOP:-}" = "KDE" ] || warn "Похоже, это не KDE Plasma (XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP:-?}). Продолжаю всё равно."
+QDBUS=""
+for q in qdbus6 qdbus-qt6 qdbus; do have "$q" && { QDBUS="$q"; break; }; done
 
-# --------------------------------------------------------------------- install
-install_nix() {
-    say "Собираю через Nix (используется <nixpkgs> — тот же Qt, что у plasmashell)…"
-    if [ -e "$HOME/.nix-profile/manifest.json" ]; then
-        # new-style `nix profile`
-        nix --extra-experimental-features nix-command profile remove windowstray >/dev/null 2>&1 || true
-        nix --extra-experimental-features nix-command profile install --impure --expr "import $DIR/default.nix {}"
+plasma_up() { [ -n "$QDBUS" ] && "$QDBUS" org.kde.plasmashell >/dev/null 2>&1; }
+plasma_js() { "$QDBUS" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$1" 2>/dev/null | grep -vE 'libEGL|MESA' || true; }
+
+use_nix() { [ "$FORCE_LOCAL" = 0 ] && have nix && { [ -e /etc/NIXOS ] || have nix-env; }; }
+nix_new_profile() { [ -e "$HOME/.nix-profile/manifest.json" ]; }
+
+# ---------------------------------------------------------------- source tree
+# Use the directory the script lives in if it is a full checkout; otherwise
+# (curl | bash, or a lone copy of the script) download the sources.
+SRC=""
+TMP=""
+cleanup() { [ -n "$TMP" ] && rm -rf "$TMP"; }
+trap cleanup EXIT
+
+get_sources() {
+    local self="${BASH_SOURCE[0]:-}"
+    if [ -n "$self" ] && [ -f "$self" ]; then
+        local d
+        d="$(cd "$(dirname "$self")" && pwd)"
+        if [ -f "$d/default.nix" ] && [ -f "$d/CMakeLists.txt" ]; then
+            SRC="$d"
+            return
+        fi
+    fi
+    say "Downloading sources from github.com/$REPO ($BRANCH)..."
+    TMP="$(mktemp -d)"
+    local url="https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz"
+    if have curl; then
+        curl -fsSL "$url" | tar -xz -C "$TMP" --strip-components=1
+    elif have wget; then
+        wget -qO- "$url" | tar -xz -C "$TMP" --strip-components=1
     else
-        nix-env -f "$DIR/default.nix" -i
+        die "Need curl or wget to download the sources."
     fi
-    ok "Установлено в ~/.nix-profile"
-
-    # NixOS puts ~/.nix-profile/lib/qt-6/qml into the session's QML path; check anyway.
-    if have systemctl && ! systemctl --user show-environment 2>/dev/null | grep -q 'nix-profile/lib/qt-6/qml'; then
-        warn "~/.nix-profile/lib/qt-6/qml нет в QML_IMPORT_PATH сессии — прописываю."
-        write_env "$HOME/.nix-profile/lib/qt-6/qml"
-    fi
+    [ -f "$TMP/default.nix" ] || die "Download looks broken: $TMP/default.nix is missing."
+    SRC="$TMP"
 }
 
-install_local() {
-    have cmake || die "Нужен cmake. Arch: sudo pacman -S cmake qt6-declarative kwindowsystem extra-cmake-modules
-  Fedora: sudo dnf install cmake gcc-c++ qt6-qtdeclarative-devel kf6-kwindowsystem-devel
-  Debian/Ubuntu: sudo apt install cmake g++ qt6-declarative-dev libkf6windowsystem-dev
-  openSUSE: sudo zypper in cmake gcc-c++ qt6-declarative-devel kf6-kwindowsystem-devel"
-
-    local build="$DIR/build"
-    local qmldir="$HOME/.local/lib/qt6/qml"
-    say "Собираю через cmake…"
-    cmake -S "$DIR" -B "$build" -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_INSTALL_PREFIX="$HOME/.local" \
-        -DQML_INSTALL_DIR="$qmldir" >/dev/null \
-        || die "cmake не нашёл зависимости (Qt6 Quick/DBus/Widgets, KF6WindowSystem). Подсказка: ./install.sh --help"
-    cmake --build "$build" --parallel
-    cmake --install "$build" >/dev/null
-    ok "Установлено в ~/.local"
-    write_env "$qmldir"
-}
-
-# Make plasmashell see a QML import dir: now (systemd user env) and on every login.
+# ---------------------------------------------------------------- environment
+# Make plasmashell see a QML import dir: right now (systemd user env) and on every login.
 write_env() {
     local qmldir="$1"
     mkdir -p "$HOME/.config/plasma-workspace/env" "$HOME/.config/environment.d"
@@ -92,26 +121,77 @@ EOF
         cur="$(systemctl --user show-environment 2>/dev/null | sed -n 's/^QML_IMPORT_PATH=//p')"
         case ":$cur:" in
             *":$qmldir:"*) ;;
-            *) systemctl --user set-environment "QML_IMPORT_PATH=$qmldir${cur:+:$cur}" || true ;;
+            *) systemctl --user set-environment "QML_IMPORT_PATH=$qmldir${cur:+:$cur}" 2>/dev/null || true ;;
         esac
     fi
 }
 
-if [ "$FORCE_LOCAL" = 0 ] && have nix && { [ -e /etc/NIXOS ] || have nix-env; }; then
-    install_nix
-else
-    install_local
-fi
+session_has_qml_dir() {
+    have systemctl || return 0
+    systemctl --user show-environment 2>/dev/null | grep -E '^(QML2?_IMPORT_PATH|NIXPKGS_QT6_QML_IMPORT_PATH)=' | grep -q "$1"
+}
 
-# ----------------------------------------------------------------------- panel
+# Qt version plasmashell is actually running with (NixOS store path in its memory map).
+running_qt_version() {
+    local pid
+    for pid in $(pgrep -u "$(id -u)" -x '.plasmashell-wr' 2>/dev/null) $(pgrep -u "$(id -u)" -x plasmashell 2>/dev/null); do
+        grep -o -m1 'qtbase-[0-9][0-9.]*/lib/libQt6Core' "/proc/$pid/maps" 2>/dev/null \
+            | sed 's/qtbase-\([0-9.]*\)\/.*/\1/' && return
+    done
+}
+
+# ---------------------------------------------------------------- install
+install_nix() {
+    local want have_qt
+    want="$(nix-instantiate --eval -E '(import <nixpkgs> {}).kdePackages.qtbase.version' 2>/dev/null | tr -d '"' || true)"
+    have_qt="$(running_qt_version || true)"
+    if [ -n "$want" ] && [ -n "$have_qt" ] && [ "$want" != "$have_qt" ]; then
+        warn "Your <nixpkgs> channel has Qt $want but plasmashell runs Qt $have_qt."
+        warn "The plugin must match plasmashell. Run 'sudo nixos-rebuild switch' (or update the channel) first, then re-run this script."
+        die "Qt version mismatch."
+    fi
+
+    say "Building with Nix against <nixpkgs> (Qt ${want:-?})..."
+    if nix_new_profile; then
+        nix --extra-experimental-features nix-command profile remove "$PKG" >/dev/null 2>&1 || true
+        nix --extra-experimental-features nix-command profile install --impure --expr "import $SRC/default.nix {}"
+    else
+        nix-env -f "$SRC/default.nix" -i "$PKG"
+    fi
+    ok "Installed into ~/.nix-profile"
+
+    if ! session_has_qml_dir "nix-profile/lib/qt-6/qml"; then
+        warn "~/.nix-profile/lib/qt-6/qml is not in plasmashell's QML path, adding it."
+        write_env "$HOME/.nix-profile/lib/qt-6/qml"
+    fi
+}
+
+install_local() {
+    have cmake || die "cmake not found. Install the build deps:
+    Arch:          sudo pacman -S --needed cmake base-devel qt6-declarative kwindowsystem
+    Fedora:        sudo dnf install cmake gcc-c++ qt6-qtdeclarative-devel kf6-kwindowsystem-devel
+    Debian/Ubuntu: sudo apt install cmake g++ qt6-declarative-dev libkf6windowsystem-dev
+    openSUSE:      sudo zypper in cmake gcc-c++ qt6-declarative-devel kf6-kwindowsystem-devel"
+
+    local build qmldir
+    build="$(mktemp -d)"
+    qmldir="$HOME/.local/lib/qt6/qml"
+    say "Building with cmake..."
+    cmake -S "$SRC" -B "$build" -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX="$HOME/.local" -DQML_INSTALL_DIR="$qmldir" >/dev/null \
+        || die "cmake could not find Qt6 (Quick, DBus, Widgets) or KF6WindowSystem dev packages."
+    cmake --build "$build" --parallel
+    cmake --install "$build" >/dev/null
+    rm -rf "$build"
+    ok "Installed into ~/.local"
+    write_env "$qmldir"
+}
+
 add_to_panel() {
-    local q
-    q="$(qdbus_bin)" || { warn "qdbus не найден — добавь виджет вручную: ПКМ по панели → Добавить виджеты → WindowsTray"; return; }
-    "$q" org.kde.plasmashell >/dev/null 2>&1 || { warn "plasmashell не запущен — пропускаю добавление на панель"; return; }
-
-    say "Добавляю виджет на панель (перед системным треем/часами)…"
+    plasma_up || { warn "plasmashell is not reachable over D-Bus; add the widget by hand: right-click panel > Add Widgets > WindowsTray"; return; }
+    say "Adding the widget to the panel (next to the system tray)..."
     local out
-    out="$("$q" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
+    out="$(plasma_js "
 var id = '$ID';
 var ps = panels();
 var done = false;
@@ -140,33 +220,89 @@ if (!done) {
         }
         print('added');
     }
-}" 2>/dev/null | grep -vE 'libEGL|MESA' || true)"
+}")"
     case "$out" in
-        *already*) ok "Виджет уже на панели" ;;
-        *added*)   ok "Виджет добавлен на панель" ;;
-        *nopanel*) warn "Панелей не нашёл — добавь виджет вручную" ;;
-        *)         warn "Не получилось добавить автоматически: ${out:-нет ответа}. Добавь вручную: ПКМ по панели → Добавить виджеты → WindowsTray" ;;
+        *already*) ok "Widget is already on the panel" ;;
+        *added*)   ok "Widget added to the panel" ;;
+        *nopanel*) warn "No panel found; add the widget by hand" ;;
+        *)         warn "Could not add the widget automatically (${out:-no reply}). Right-click panel > Add Widgets > WindowsTray" ;;
     esac
 }
 
 restart_plasma() {
-    say "Перезапускаю plasmashell…"
+    say "Restarting plasmashell..."
     if have systemctl && systemctl --user is-active -q plasma-plasmashell.service 2>/dev/null; then
         systemctl --user restart plasma-plasmashell.service
     else
-        if have kquitapp6; then kquitapp6 plasmashell >/dev/null 2>&1 || true; else pkill -x plasmashell || true; fi
+        if have kquitapp6; then kquitapp6 plasmashell >/dev/null 2>&1 || true; else pkill -u "$(id -u)" -x plasmashell || true; fi
         sleep 1
         (setsid plasmashell >/dev/null 2>&1 &)
     fi
-    ok "Готово"
+    local i
+    for i in $(seq 1 30); do plasma_up && break; sleep 0.5; done
+    ok "plasmashell is up"
 }
 
+# Show anything plasmashell logged about the widget after the restart.
+check_logs() {
+    have journalctl || return 0
+    sleep 3
+    local errs
+    errs="$(journalctl --user -b --since "-20s" --no-pager -o cat 2>/dev/null | grep -iE 'windowstray' | grep -iE 'error|fail|not installed|cannot|unavailable' | tail -n 8 || true)"
+    if [ -n "$errs" ]; then
+        warn "plasmashell reported problems with the widget:"
+        printf '     %s\n' "$errs" >&2
+        warn "Send this output to the developer."
+    else
+        ok "No widget errors in the plasmashell log"
+    fi
+}
+
+# ---------------------------------------------------------------- uninstall
+do_uninstall() {
+    if plasma_up; then
+        say "Removing the widget from all panels..."
+        plasma_js "
+var ps = panels();
+for (var i = 0; i < ps.length; ++i) { var ws = ps[i].widgets('$ID'); for (var j = 0; j < ws.length; ++j) ws[j].remove(); }" >/dev/null
+    fi
+    if have nix; then
+        say "Removing the Nix package..."
+        if nix_new_profile; then
+            nix --extra-experimental-features nix-command profile remove "$PKG" >/dev/null 2>&1 || true
+        else
+            nix-env -e "$PKG" >/dev/null 2>&1 || true
+        fi
+    fi
+    say "Removing local files..."
+    rm -rf "$HOME/.local/share/plasma/plasmoids/$ID" \
+           "$HOME/.local/lib/qt6/qml/org/windowstray" \
+           "$HOME/.config/plasma-workspace/env/windowstray.sh" \
+           "$HOME/.config/environment.d/60-windowstray.conf"
+    [ "$RESTART" = 1 ] && restart_plasma
+    ok "WindowsTray removed."
+}
+
+# ---------------------------------------------------------------- main
+[ "${XDG_CURRENT_DESKTOP:-}" = "KDE" ] || warn "This doesn't look like KDE Plasma (XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP:-unset}); continuing anyway."
+
+if [ "$MODE" = "uninstall" ]; then
+    do_uninstall
+    exit 0
+fi
+
+get_sources
+if use_nix; then install_nix; else install_local; fi
 [ "$ADD_TO_PANEL" = 1 ] && add_to_panel
-[ "$RESTART" = 1 ] && restart_plasma
+if [ "$RESTART" = 1 ]; then
+    restart_plasma
+    check_logs
+fi
 
 cat <<'EOF'
 
-  WindowsTray установлен.
-  ЛКМ по значку — открыть приложение, ПКМ — его меню, СКМ — доп. действие, колесо — прокрутка.
-  Настройки: ПКМ по стрелочке → «Настроить WindowsTray…».
+  WindowsTray is installed. The sources are no longer needed; you can delete the folder.
+  Left click an icon: open the app.  Right click: its menu.  Middle click: secondary action.
+  Settings: right-click the arrow > Configure WindowsTray...
+  Uninstall: curl -fsSL https://raw.githubusercontent.com/seregabitvibecoder2026/windowstray/main/install.sh | bash -s -- --uninstall
 EOF
